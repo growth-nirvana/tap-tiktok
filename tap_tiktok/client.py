@@ -144,6 +144,10 @@ class TikTokStream(RESTStream):
             params["page"] = next_page_token
         params["filtering"] = json.dumps({"primary_status": "STATUS_ALL" if self.config.get("include_deleted") else "STATUS_NOT_DELETE"})
         params["page_size"] = PAGE_SIZE
+        # Without `fields` TikTok returns only its default set (no bid_type, optimization_goal,
+        # targeting and the like); a stream that names them gets every one.
+        if getattr(self, "api_fields", None):
+            params["fields"] = json.dumps(self.api_fields)
         return params
 
 

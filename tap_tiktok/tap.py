@@ -24,7 +24,18 @@ from tap_tiktok.streams import (
     CampaignsEngagementMetricsByDayStream,
     CampaignsAttributionMetricsByDayStream,
     CampaignsPageEventMetricsByDayStream,
-    CampaignsInAppEventMetricsByDayStream
+    CampaignsInAppEventMetricsByDayStream,
+    AdGroupsBasicDataMetricsByDayStream,
+    AdGroupsVideoPlayMetricsByDayStream,
+    AdGroupsEngagementMetricsByDayStream,
+    AdGroupsAttributionMetricsByDayStream,
+    AdGroupsPageEventMetricsByDayStream,
+    AdGroupsInAppEventMetricsByDayStream,
+    AUDIENCE_STREAMS,
+    HOURLY_STREAMS,
+    LIFETIME_STREAMS,
+    SmartPlusAdsStream,
+    LocationsStream,
 )
 STREAM_TYPES = [
     AdAccountsStream,
@@ -44,7 +55,18 @@ STREAM_TYPES = [
     CampaignsEngagementMetricsByDayStream,
     CampaignsAttributionMetricsByDayStream,
     CampaignsPageEventMetricsByDayStream,
-    CampaignsInAppEventMetricsByDayStream
+    CampaignsInAppEventMetricsByDayStream,
+    AdGroupsBasicDataMetricsByDayStream,
+    AdGroupsVideoPlayMetricsByDayStream,
+    AdGroupsEngagementMetricsByDayStream,
+    AdGroupsAttributionMetricsByDayStream,
+    AdGroupsPageEventMetricsByDayStream,
+    AdGroupsInAppEventMetricsByDayStream,
+    *AUDIENCE_STREAMS,
+    *HOURLY_STREAMS,
+    *LIFETIME_STREAMS,
+    SmartPlusAdsStream,
+    LocationsStream,
 ]
 
 
