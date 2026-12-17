@@ -10,6 +10,7 @@ from singer_sdk import typing as th  # JSON Schema typing helpers
 
 from tap_tiktok.client import PAGE_SIZE, TikTokStream
 from tap_tiktok.client import TikTokReportsStream
+from tap_tiktok.fields import AD_FIELDS, ADGROUP_FIELDS, CAMPAIGN_FIELDS, with_fields
 
 
 class AdAccountsStream(TikTokStream):
@@ -236,6 +237,21 @@ class AdsStream(TikTokStream):
     ).to_dict()
 
 
+# Every field TikTok's v1.3 endpoints return, asked for by name (tap_tiktok.fields). The v1.2
+# names these schemas began with (status, opt_status, optimize_goal, ...) stay as columns.
+CampaignsStream.api_fields = CAMPAIGN_FIELDS
+CampaignsStream.schema = with_fields(CampaignsStream.schema, CAMPAIGN_FIELDS)
+AdGroupsStream.api_fields = ADGROUP_FIELDS
+AdGroupsStream.schema = with_fields(AdGroupsStream.schema, ADGROUP_FIELDS)
+AdsStream.api_fields = AD_FIELDS
+AdsStream.schema = with_fields(AdsStream.schema, AD_FIELDS)
+# /advertiser/info/ returns these by default (a `fields` list there drops the others).
+AdAccountsStream.schema = with_fields(
+    AdAccountsStream.schema,
+    ["advertiser_account_type", "cellphone_number", "telephone_number", "rejection_reason", "industry_id", "company_name_editable"],
+)
+
+
 DATE_FORMAT = "%Y-%m-%d"
 STEP_NUM_DAYS = 30
 
@@ -270,6 +286,11 @@ class AdsMetricsByDayStream(TikTokReportsStream):
     metric_chunks: Optional[list] = None
     data_level = "AUCTION_AD"
     dimensions = ["ad_id", "stat_time_day"]
+    # BASIC, or AUDIENCE for the age/gender, country, language and platform breakdowns.
+    report_type = "BASIC"
+    # Days after a window's first day it may span: 30 for daily reports, 0 for hourly ones
+    # (TikTok: "max time span is 1 day when use stat_time_hour").
+    step_days = STEP_NUM_DAYS
 
     status_field = "ad_status"
 
@@ -292,13 +313,13 @@ class AdsMetricsByDayStream(TikTokReportsStream):
             end = min(dateutil_parser.isoparse(self.config["end_date"]).date(), today)
         return start.date(), end
 
-    @staticmethod
-    def windows(start: datetime.date, end: datetime.date) -> "list[tuple[datetime.date, datetime.date]]":
-        """[start, end] cut into windows of at most STEP_NUM_DAYS + 1 days (TikTok's limit for
-        daily reports is a 30 day span), contiguous and in order."""
+    @classmethod
+    def windows(cls, start: datetime.date, end: datetime.date) -> "list[tuple[datetime.date, datetime.date]]":
+        """[start, end] cut into windows of at most step_days + 1 days (TikTok's limit for
+        daily reports is a 30 day span, for hourly ones one day), contiguous and in order."""
         out = []
         while start <= end:
-            last = min(start + datetime.timedelta(days=STEP_NUM_DAYS), end)
+            last = min(start + datetime.timedelta(days=cls.step_days), end)
             out.append((start, last))
             start = last + datetime.timedelta(days=1)
         return out
@@ -316,7 +337,7 @@ class AdsMetricsByDayStream(TikTokReportsStream):
             "page": token.get("page") or 1,
             "advertiser_id": self._advertiser_id_for(context),
             "service_type": "AUCTION",
-            "report_type": "BASIC",
+            "report_type": self.report_type,
             "data_level": self.data_level,
             "dimensions": json.dumps(self.dimensions),
             "metrics": json.dumps(token.get("metrics") or self.tiktok_metrics),
@@ -491,7 +512,11 @@ BASIC_DATA_METRICS = [
     "conversion", "cost_per_conversion", "conversion_rate", "real_time_conversion", "real_time_cost_per_conversion",
     "real_time_conversion_rate", "result", "cost_per_result", "result_rate", "real_time_result", "real_time_cost_per_result",
     "real_time_result_rate", "secondary_goal_result", "cost_per_secondary_goal_result", "secondary_goal_result_rate",
-    "frequency"
+    "frequency",
+    # Conversion rate (v2), landing page and page views (Fivetran's ad_report_daily has them).
+    "conversion_rate_v2", "real_time_conversion_rate_v2",
+    "total_landing_page_view", "landing_page_view_rate", "cost_per_landing_page_view",
+    "total_pageview", "pageview_rate", "cost_per_pageview", "avg_value_per_pageview", "total_value_per_pageview"
 ]
 
 
@@ -520,7 +545,10 @@ class CampaignsBasicDataMetricsByDayStream(CampaignMetricsByDayStream):
 
 VIDEO_PLAY_METRICS = [
     "video_play_actions", "video_watched_2s", "video_watched_6s", "average_video_play", "average_video_play_per_user",
-    "video_views_p25", "video_views_p50", "video_views_p75", "video_views_p100"
+    "video_views_p25", "video_views_p50", "video_views_p75", "video_views_p100",
+    # Interactive add-on video views and paid engaged views.
+    "ix_video_views", "ix_video_views_p25", "ix_video_views_p50", "ix_video_views_p75", "ix_video_views_p100",
+    "ix_average_video_play", "paid_engaged_view", "paid_engagement_engaged_view"
 ]
 
 
@@ -548,7 +576,10 @@ class CampaignsVideoPlayMetricsByDayStream(CampaignMetricsByDayStream):
 
 
 ENGAGEMENT_METRICS = [
-    "profile_visits", "profile_visits_rate", "likes", "comments", "shares", "follows", "clicks_on_music_disc"
+    "profile_visits", "profile_visits_rate", "likes", "comments", "shares", "follows", "clicks_on_music_disc",
+    "engagements", "engagement_rate", "anchor_clicks", "anchor_click_rate", "duet_clicks", "stitch_clicks",
+    "sound_usage_clicks", "clicks_on_hashtag_challenge", "tt_playlist_visit", "tt_playlist_visit_rate",
+    "ix_page_duration_avg", "ix_page_viewrate_avg"
 ]
 
 
@@ -578,7 +609,10 @@ class CampaignsEngagementMetricsByDayStream(CampaignMetricsByDayStream):
 ATTRIBUTION_METRICS = [
     "vta_app_install", "vta_conversion", "cost_per_vta_conversion", "vta_registration", "cost_per_vta_registration",
     "vta_purchase", "cost_per_vta_purchase", "cta_app_install", "cta_conversion", "cost_per_cta_conversion",
-    "cta_registration", "cost_per_cta_registration", "cta_purchase", "cost_per_cta_purchase"
+    "cta_registration", "cost_per_cta_registration", "cta_purchase", "cost_per_cta_purchase",
+    # Engaged-view-through attribution.
+    "engaged_view_through_conversions", "cost_per_engaged_view_through_conversion",
+    "evta_purchase", "cost_per_evta_purchase", "evta_registration", "cost_per_evta_registration"
 ]
 
 
@@ -621,7 +655,12 @@ PAGE_EVENT_METRICS = [
     "form", "cost_per_form", "form_rate", "value_per_form", "total_form_value",  # Submit Form
     "download_start", "cost_per_download_start", "download_start_rate", "value_per_download_start", "total_download_start_value",  # Download
     "on_web_add_to_wishlist", "cost_per_on_web_add_to_wishlist", "on_web_add_to_wishlist_per_click", "value_per_on_web_add_to_wishlist", "total_on_web_add_to_wishlist_value",  # Add to Wishlist
-    "on_web_subscribe", "cost_per_on_web_subscribe", "on_web_subscribe_per_click", "value_per_on_web_subscribe", "total_on_web_subscribe_value"  # Subscribe
+    "on_web_subscribe", "cost_per_on_web_subscribe", "on_web_subscribe_per_click", "value_per_on_web_subscribe", "total_on_web_subscribe_value",  # Subscribe
+    # TikTok Shop / onsite events
+    "onsite_shopping", "onsite_shopping_rate", "onsite_shopping_roas", "cost_per_onsite_shopping", "value_per_onsite_shopping", "total_onsite_shopping_value",
+    "onsite_initiate_checkout_count", "onsite_initiate_checkout_count_rate", "cost_per_onsite_initiate_checkout_count", "value_per_onsite_initiate_checkout_count", "total_onsite_initiate_checkout_count_value",
+    "onsite_on_web_cart", "onsite_on_web_cart_rate", "cost_per_onsite_on_web_cart", "value_per_onsite_on_web_cart", "total_onsite_on_web_cart_value",
+    "onsite_on_web_detail", "onsite_on_web_detail_rate", "cost_per_onsite_on_web_detail", "value_per_onsite_on_web_detail", "total_onsite_on_web_detail_value"
 ]
 
 
@@ -677,7 +716,9 @@ IN_APP_EVENT_METRICS = [
     "ratings", "cost_per_ratings", "ratings_rate", "total_ratings", "cost_per_total_ratings", "value_per_total_ratings", "total_ratings_value",  # Rate
     "search", "cost_per_search", "search_rate", "total_search", "cost_per_total_search",  # Search
     "start_trial", "cost_per_start_trial", "start_trial_rate", "total_start_trial", "cost_per_total_start_trial",  # Start Trial
-    "subscribe", "cost_per_subscribe", "subscribe_rate", "total_subscribe", "cost_per_total_subscribe", "value_per_total_subscribe", "total_subscribe_value"  # Subscribe
+    "subscribe", "cost_per_subscribe", "subscribe_rate", "total_subscribe", "cost_per_total_subscribe", "value_per_total_subscribe", "total_subscribe_value",  # Subscribe
+    # SKAdNetwork (iOS)
+    "skan_conversion", "skan_cost_per_conversion", "skan_sales_lead", "skan_total_sales_lead", "skan_total_sales_lead_value"
 ]
 
 
@@ -706,3 +747,308 @@ class CampaignsInAppEventMetricsByDayStream(CampaignMetricsByDayStream):
     properties = list(CAMPAIGN_METRICS_BASE_PROPERTIES)
     properties += [th.Property(metric, th.StringType) for metric in IN_APP_EVENT_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
+
+
+# --- Ad group daily reports -----------------------------------------------------------------
+# The same six metric groups at ad group level (Fivetran's adgroup_report_daily).
+
+
+class AdGroupMetricsByDayStream(AdsMetricsByDayStream):
+    data_level = "AUCTION_ADGROUP"
+    dimensions = ["adgroup_id", "stat_time_day"]
+    status_field = "adgroup_status"
+    path = "/"
+    primary_keys = ["advertiser_id", "adgroup_id", "stat_time_day"]
+    replication_key = "stat_time_day"
+
+
+ADGROUP_METRICS_BASE_PROPERTIES = [
+    th.Property("advertiser_id", th.StringType),
+    th.Property("adgroup_id", th.StringType),
+    th.Property("stat_time_day", th.DateTimeType),
+]
+
+
+def _metrics_schema(base: list, metrics: list) -> dict:
+    return th.PropertiesList(*base, *[th.Property(metric, th.StringType) for metric in metrics]).to_dict()
+
+
+def _halves(metrics: list) -> list:
+    return [metrics[: len(metrics) // 2], metrics[len(metrics) // 2 :]]
+
+
+class AdGroupsBasicDataMetricsByDayStream(AdGroupMetricsByDayStream):
+    name = "ad_groups_basic_data_metrics_by_day"
+    tiktok_metrics = BASIC_DATA_METRICS
+    schema = _metrics_schema(ADGROUP_METRICS_BASE_PROPERTIES, BASIC_DATA_METRICS)
+
+
+class AdGroupsVideoPlayMetricsByDayStream(AdGroupMetricsByDayStream):
+    name = "ad_groups_video_play_metrics_by_day"
+    tiktok_metrics = VIDEO_PLAY_METRICS
+    schema = _metrics_schema(ADGROUP_METRICS_BASE_PROPERTIES, VIDEO_PLAY_METRICS)
+
+
+class AdGroupsEngagementMetricsByDayStream(AdGroupMetricsByDayStream):
+    name = "ad_groups_engagement_metrics_by_day"
+    tiktok_metrics = ENGAGEMENT_METRICS
+    schema = _metrics_schema(ADGROUP_METRICS_BASE_PROPERTIES, ENGAGEMENT_METRICS)
+
+
+class AdGroupsAttributionMetricsByDayStream(AdGroupMetricsByDayStream):
+    name = "ad_groups_attribution_metrics_by_day"
+    tiktok_metrics = ATTRIBUTION_METRICS
+    schema = _metrics_schema(ADGROUP_METRICS_BASE_PROPERTIES, ATTRIBUTION_METRICS)
+
+
+class AdGroupsPageEventMetricsByDayStream(AdGroupMetricsByDayStream):
+    name = "ad_groups_page_event_metrics_by_day"
+    tiktok_metrics = PAGE_EVENT_METRICS
+    schema = _metrics_schema(ADGROUP_METRICS_BASE_PROPERTIES, PAGE_EVENT_METRICS)
+
+
+class AdGroupsInAppEventMetricsByDayStream(AdGroupMetricsByDayStream):
+    name = "ad_groups_in_app_event_metrics_by_day"
+    tiktok_metrics = IN_APP_EVENT_METRICS
+    metric_chunks = _halves(IN_APP_EVENT_METRICS)
+    schema = _metrics_schema(ADGROUP_METRICS_BASE_PROPERTIES, IN_APP_EVENT_METRICS)
+
+
+# --- Audience reports (report_type AUDIENCE) ------------------------------------------------
+# Delivery and engagement by age and gender, country, language and platform, per ad or campaign
+# and day: Fivetran's ad_/campaign_ age_gender, country, language and platform reports.
+
+AUDIENCE_METRICS = [
+    "spend", "impressions", "clicks", "ctr", "cpc", "cpm", "reach", "frequency",
+    "conversion", "cost_per_conversion", "conversion_rate", "conversion_rate_v2",
+    "real_time_conversion", "real_time_cost_per_conversion", "real_time_conversion_rate", "real_time_conversion_rate_v2",
+    "result", "cost_per_result", "result_rate", "real_time_result", "real_time_cost_per_result", "real_time_result_rate",
+    "likes", "comments", "shares", "follows", "profile_visits", "profile_visits_rate", "clicks_on_music_disc",
+    "total_landing_page_view", "landing_page_view_rate", "cost_per_landing_page_view",
+]
+
+# The audience a breakdown adds to (id, stat_time_day), and its columns.
+AUDIENCE_BREAKDOWNS = {
+    "age_gender": ["age", "gender"],
+    "country": ["country_code"],
+    "language": ["language"],
+    "platform": ["platform"],
+}
+
+
+def _audience_stream(level: str, breakdown: str) -> type:
+    """ads_<breakdown>_metrics_by_day or campaigns_<breakdown>_metrics_by_day."""
+    id_column = {"ads": "ad_id", "campaigns": "campaign_id"}[level]
+    extra = AUDIENCE_BREAKDOWNS[breakdown]
+    base = [
+        th.Property("advertiser_id", th.StringType),
+        th.Property(id_column, th.StringType),
+        th.Property("stat_time_day", th.DateTimeType),
+        *[th.Property(column, th.StringType) for column in extra],
+    ]
+    return type(
+        "".join(part.capitalize() for part in f"{level}_{breakdown}_metrics_by_day_stream".split("_")),
+        (AdsMetricsByDayStream,),
+        {
+            "name": f"{level}_{breakdown}_metrics_by_day",
+            "report_type": "AUDIENCE",
+            "data_level": {"ads": "AUCTION_AD", "campaigns": "AUCTION_CAMPAIGN"}[level],
+            "status_field": {"ads": "ad_status", "campaigns": "campaign_status"}[level],
+            "dimensions": [id_column, "stat_time_day", *extra],
+            "tiktok_metrics": AUDIENCE_METRICS,
+            "path": "/",
+            "primary_keys": ["advertiser_id", id_column, "stat_time_day", *extra],
+            "replication_key": "stat_time_day",
+            "schema": _metrics_schema(base, AUDIENCE_METRICS),
+        },
+    )
+
+
+AUDIENCE_STREAMS = [_audience_stream(level, breakdown) for level in ("ads", "campaigns") for breakdown in AUDIENCE_BREAKDOWNS]
+
+
+# --- Hourly reports -----------------------------------------------------------------------------
+# Every metric of the daily groups but the in-app events (Fivetran's ad_/adgroup_/campaign_
+# report_hourly), one row per id and hour. TikTok takes one day per request and about 100
+# metrics, so each day is asked for in chunks joined per (id, hour).
+
+HOURLY_METRICS = (
+    BASIC_DATA_METRICS + VIDEO_PLAY_METRICS + ENGAGEMENT_METRICS + ATTRIBUTION_METRICS + PAGE_EVENT_METRICS
+)
+METRIC_CHUNK_SIZE = 95
+
+
+def _chunks(metrics: list, size: int = METRIC_CHUNK_SIZE) -> list:
+    return [metrics[i : i + size] for i in range(0, len(metrics), size)]
+
+
+def _hourly_stream(level: str) -> type:
+    id_column, data_level, status_field = {
+        "ads": ("ad_id", "AUCTION_AD", "ad_status"),
+        "ad_groups": ("adgroup_id", "AUCTION_ADGROUP", "adgroup_status"),
+        "campaigns": ("campaign_id", "AUCTION_CAMPAIGN", "campaign_status"),
+    }[level]
+    base = [
+        th.Property("advertiser_id", th.StringType),
+        th.Property(id_column, th.StringType),
+        th.Property("stat_time_hour", th.DateTimeType),
+    ]
+    return type(
+        "".join(part.capitalize() for part in f"{level}_metrics_by_hour_stream".split("_")),
+        (AdsMetricsByDayStream,),
+        {
+            "name": f"{level}_metrics_by_hour",
+            "data_level": data_level,
+            "status_field": status_field,
+            "dimensions": [id_column, "stat_time_hour"],
+            "step_days": 0,
+            "tiktok_metrics": HOURLY_METRICS,
+            "metric_chunks": _chunks(HOURLY_METRICS),
+            "path": "/",
+            "primary_keys": ["advertiser_id", id_column, "stat_time_hour"],
+            "replication_key": "stat_time_hour",
+            "schema": _metrics_schema(base, HOURLY_METRICS),
+        },
+    )
+
+
+HOURLY_STREAMS = [_hourly_stream(level) for level in ("ads", "ad_groups", "campaigns")]
+
+
+# --- Lifetime reports ---------------------------------------------------------------------------
+# Each ad's, ad group's and campaign's totals over its whole life (query_lifetime), every
+# hourly metric: Fivetran's ad_/adgroup_/campaign_report_lifetime. Pulled whole on every run.
+
+
+class LifetimeMetricsStream(AdsMetricsByDayStream):
+    path = "/"
+    replication_key = None
+    tiktok_metrics = HOURLY_METRICS
+    metric_chunks = _chunks(HOURLY_METRICS)
+
+    def _range(self, context: Optional[dict]) -> "tuple[datetime.date, datetime.date]":
+        today = datetime.datetime.now(tz=datetime.timezone.utc).date()
+        return today, today
+
+    @classmethod
+    def windows(cls, start: datetime.date, end: datetime.date) -> "list[tuple[datetime.date, datetime.date]]":
+        return [(start, end)]  # one pass: the lifetime report has no dates
+
+    def get_url_params(self, context: Optional[dict], next_page_token: Optional[Any]) -> Dict[str, Any]:
+        params = super().get_url_params(context, next_page_token)
+        params.pop("start_date", None)
+        params.pop("end_date", None)
+        params["query_lifetime"] = "true"
+        return params
+
+
+def _lifetime_stream(level: str) -> type:
+    id_column, data_level, status_field = {
+        "ads": ("ad_id", "AUCTION_AD", "ad_status"),
+        "ad_groups": ("adgroup_id", "AUCTION_ADGROUP", "adgroup_status"),
+        "campaigns": ("campaign_id", "AUCTION_CAMPAIGN", "campaign_status"),
+    }[level]
+    base = [th.Property("advertiser_id", th.StringType), th.Property(id_column, th.StringType)]
+    return type(
+        "".join(part.capitalize() for part in f"{level}_lifetime_metrics_stream".split("_")),
+        (LifetimeMetricsStream,),
+        {
+            "name": f"{level}_lifetime_metrics",
+            "data_level": data_level,
+            "status_field": status_field,
+            "dimensions": [id_column],
+            "primary_keys": ["advertiser_id", id_column],
+            "schema": _metrics_schema(base, HOURLY_METRICS),
+        },
+    )
+
+
+LIFETIME_STREAMS = [_lifetime_stream(level) for level in ("ads", "ad_groups", "campaigns")]
+
+
+# --- Smart+ ads ---------------------------------------------------------------------------------
+
+
+class SmartPlusAdsStream(TikTokStream):
+    """Smart+ ads (/smart_plus/ad/get/): one row per Smart+ ad, its creatives, texts, calls to
+    action, landing pages and tracking as TikTok nests them (Fivetran's smart_plus_ad_history,
+    smart_plus_ad_creative_info and smart_plus_ad_utm_param). The ads stream has each creative
+    of a Smart+ ad as an ad (its smart_plus_ad_id); the daily reports are per creative."""
+
+    name = "smart_plus_ads"
+    path = "/smart_plus/ad/get/"
+    primary_keys = ["smart_plus_ad_id"]
+    replication_key = None
+    # TikTok: "page_size: number must be most 100".
+    page_size = 100
+    schema = th.PropertiesList(
+        th.Property("smart_plus_ad_id", th.StringType),
+        th.Property("advertiser_id", th.StringType),
+        th.Property("campaign_id", th.StringType),
+        th.Property("campaign_name", th.StringType),
+        th.Property("adgroup_id", th.StringType),
+        th.Property("adgroup_name", th.StringType),
+        th.Property("ad_name", th.StringType),
+        th.Property("operation_status", th.StringType),
+        th.Property("secondary_status", th.StringType),
+        th.Property("create_time", th.DateTimeType),
+        th.Property("modify_time", th.DateTimeType),
+        # Lists and objects, as JSON.
+        th.Property("creative_list", th.StringType),
+        th.Property("ad_text_list", th.StringType),
+        th.Property("call_to_action_list", th.StringType),
+        th.Property("landing_page_url_list", th.StringType),
+        th.Property("deeplink_list", th.StringType),
+        th.Property("page_list", th.StringType),
+        th.Property("auto_message_list", th.StringType),
+        th.Property("interactive_add_on_list", th.StringType),
+        th.Property("custom_product_page_list", th.StringType),
+        th.Property("ad_configuration", th.StringType),
+        th.Property("utm_params", th.StringType),
+        th.Property("product_info", th.StringType),
+        th.Property("product_ids", th.StringType),
+    ).to_dict()
+
+    def get_url_params(self, context: Optional[dict], next_page_token: Optional[Any]) -> Dict[str, Any]:
+        params = super().get_url_params(context, next_page_token)
+        params["page_size"] = self.page_size
+        return params
+
+
+# --- Locations ------------------------------------------------------------------------------------
+
+
+class LocationsStream(TikTokStream):
+    """Every region TikTok can target (/tool/region/, all levels) with its id, name, level and
+    parent: what ad groups' location_ids mean (Fivetran's location)."""
+
+    name = "locations"
+    path = "/tool/region/"
+    primary_keys = ["advertiser_id", "location_id"]
+    replication_key = None
+    records_jsonpath = "$.data.region_info[*]"
+    schema = th.PropertiesList(
+        th.Property("advertiser_id", th.StringType),
+        th.Property("location_id", th.StringType),
+        th.Property("name", th.StringType),
+        th.Property("level", th.StringType),
+        th.Property("region_code", th.StringType),
+        th.Property("parent_id", th.StringType),
+        th.Property("area_type", th.StringType),
+        th.Property("support_below_18", th.BooleanType),
+        th.Property("next_level_ids", th.StringType),
+    ).to_dict()
+
+    def get_url_params(self, context: Optional[dict], next_page_token: Optional[Any]) -> Dict[str, Any]:
+        return {
+            "advertiser_id": self._advertiser_id_for(context),
+            "placements": json.dumps(["PLACEMENT_TIKTOK"]),
+            "objective_type": "TRAFFIC",
+            "level_range": "ALL",
+        }
+
+    def get_next_page_token(self, response: requests.Response, previous_token: Optional[Any]) -> Optional[Any]:
+        return None  # one answer holds every region
+
+    def post_process(self, row: dict, context: Optional[dict] = None) -> Optional[dict]:
+        return {**row, "advertiser_id": self._advertiser_id_for(context)}
