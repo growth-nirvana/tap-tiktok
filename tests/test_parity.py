@@ -158,3 +158,37 @@ def test_locations():
         m.get(f"{API}/tool/region/", json={"code": 0, "message": "OK", "data": {"region_info": [region]}})
         rows = _records(_tap(), "locations")
     assert rows == [region | {"advertiser_id": ADVERTISER}]
+
+
+def test_a_query_too_large_is_asked_again_for_fewer_days_then_fewer_metrics():
+    """TikTok's 40067 ("Your query is too large") on ads_language_metrics_by_day over 30 days
+    (UIDE, 2026-12-17): the stream halves the window down to one day, then the metrics, and every
+    row comes out once with every metric."""
+    def answer(request, context):
+        q = _query(request)
+        days = (int(q["end_date"][-2:]) - int(q["start_date"][-2:])) + 1
+        metrics = json.loads(q["metrics"])
+        if days > 2 or (q["start_date"] == "2026-12-03" and len(metrics) > 10):
+            return {"code": 40067, "message": "Your query is too large", "request_id": "x", "data": {}}
+        rows = []
+        for d in range(int(q["start_date"][-2:]), int(q["end_date"][-2:]) + 1):
+            rows.append({"dimensions": {"ad_id": "1", "language": "es", "stat_time_day": f"2026-12-{d:02d} 00:00:00"},
+                         "metrics": {m: "1" for m in metrics}})
+        return _ok(rows)
+
+    tap = _tap(start_date="2026-12-01T00:00:00Z", end_date="2026-12-08T00:00:00Z")
+    with requests_mock.Mocker() as m:
+        m.get(REPORT, json=answer)
+        rows = _records(tap, "ads_language_metrics_by_day")
+    days = sorted(r["stat_time_day"][:10] for r in rows)
+    assert days == [f"2026-12-{d:02d}" for d in range(1, 9)]  # each day once
+    metrics = set(tap.streams["ads_language_metrics_by_day"].tiktok_metrics)
+    dec3 = next(r for r in rows if r["stat_time_day"].startswith("2026-12-03"))
+    assert metrics <= {k for k, v in dec3.items() if v is not None}
+
+
+def test_other_refusals_still_fail_the_stream():
+    with requests_mock.Mocker() as m:
+        m.get(REPORT, json={"code": 40002, "message": "bad param", "request_id": "x", "data": {}})
+        with pytest.raises(Exception, match="40002"):
+            _records(_tap(), "ads_language_metrics_by_day")

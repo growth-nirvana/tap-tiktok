@@ -19,9 +19,17 @@ RETRIABLE_CODES = {40100}
 REAUTH_CODES = {40102, 40104, 40105, 40106}
 
 
+# 40067: the report query is too large (rows x metrics x days); the stream asks again for less.
+TOO_LARGE_CODE = 40067
+
+
 class TikTokAPIError(FatalAPIError):
     """TikTok refused a request. The message names the stream, advertiser, code and request id
     (never the token), worded so the runner can tell a lost sign-in from a hard failure."""
+
+    def __init__(self, message: str, code: Optional[int] = None):
+        super().__init__(message)
+        self.code = code
 
 
 def tiktok_failure(stream: str, response: requests.Response) -> Optional[Exception]:
@@ -44,10 +52,10 @@ def tiktok_failure(stream: str, response: requests.Response) -> Optional[Excepti
         f"{body.get('message') or 'no message'} [request_id {body.get('request_id') or '-'}]"
     )
     if code in REAUTH_CODES:
-        return TikTokAPIError(message + " (invalid oauth access token: sign in to TikTok again)")
+        return TikTokAPIError(message + " (invalid oauth access token: sign in to TikTok again)", code)
     if code in RETRIABLE_CODES or (isinstance(code, int) and code >= 50000):
         return RetriableAPIError(message + " (rate limit or TikTok unavailable; retrying)", response)
-    return TikTokAPIError(message)
+    return TikTokAPIError(message, code)
 
 
 def resolve_advertiser_ids(config: dict) -> List[str]:

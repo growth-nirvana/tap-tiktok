@@ -8,7 +8,7 @@ from typing import Any, Dict, Iterable, Optional
 from singer_sdk.helpers.jsonpath import extract_jsonpath
 from singer_sdk import typing as th  # JSON Schema typing helpers
 
-from tap_tiktok.client import PAGE_SIZE, TikTokStream
+from tap_tiktok.client import PAGE_SIZE, TOO_LARGE_CODE, TikTokAPIError, TikTokStream
 from tap_tiktok.client import TikTokReportsStream
 from tap_tiktok.fields import AD_FIELDS, ADGROUP_FIELDS, CAMPAIGN_FIELDS, with_fields
 
@@ -371,6 +371,48 @@ class AdsMetricsByDayStream(TikTokReportsStream):
                 return
             page += 1
 
+    def _window_rows(self, context: Optional[dict], decorated_request, start: datetime.date, end: datetime.date,
+                     metrics: list) -> list:
+        """Every row of [start, end] with these metrics. TikTok refuses a query it finds too large
+        (40067): ask again for half the days, and at one day for half the metrics, merging the
+        halves' metrics by row. Rows are kept until the window is whole, so a refusal part way
+        through never sends a row twice."""
+        token = {"start_date": start.strftime(DATE_FORMAT), "end_date": end.strftime(DATE_FORMAT), "metrics": metrics}
+        try:
+            return list(self._pages(context, decorated_request, token))
+        except TikTokAPIError as error:
+            if error.code != TOO_LARGE_CODE:
+                raise
+            if end > start:
+                middle = start + datetime.timedelta(days=(end - start).days // 2)
+                self.logger.warning(
+                    "tiktok: %s %s..%s too large for TikTok (40067): asking for %s..%s and %s..%s",
+                    self.name, start, end, start, middle, middle + datetime.timedelta(days=1), end,
+                )
+                return (self._window_rows(context, decorated_request, start, middle, metrics)
+                        + self._window_rows(context, decorated_request, middle + datetime.timedelta(days=1), end, metrics))
+            if len(metrics) > 1:
+                half = len(metrics) // 2
+                self.logger.warning(
+                    "tiktok: %s %s too large for TikTok (40067) with %s metrics: asking for %s and %s",
+                    self.name, start, len(metrics), half, len(metrics) - half,
+                )
+                return self._merge([self._window_rows(context, decorated_request, start, end, metrics[:half]),
+                                    self._window_rows(context, decorated_request, start, end, metrics[half:])])
+            raise
+
+    def _merge(self, parts: list) -> list:
+        """Rows of the same dimensions from several metric chunks, as one row with every metric."""
+        rows: dict = {}
+        for part in parts:
+            for row in part:
+                key = tuple(row["dimensions"][name] for name in self.dimensions)
+                if key in rows:
+                    rows[key]["metrics"] = {**rows[key]["metrics"], **row["metrics"]}
+                else:
+                    rows[key] = row
+        return list(rows.values())
+
     def request_records(self, context: Optional[dict]) -> Iterable[dict]:
         """Every window from the run's start to its end, every page of each: a window that
         returns no rows does not end the stream (the SDK's default stops at an empty page)."""
@@ -380,26 +422,13 @@ class AdsMetricsByDayStream(TikTokReportsStream):
         chunks = self.metric_chunks or [self.tiktok_metrics]
         total = 0
         for window_start, window_end in self.windows(start, end):
-            token = {"start_date": window_start.strftime(DATE_FORMAT), "end_date": window_end.strftime(DATE_FORMAT)}
-            count = 0
-            if len(chunks) == 1:
-                for row in self._pages(context, decorated_request, {**token, "metrics": chunks[0]}):
-                    count += 1
-                    yield row
-            else:
-                rows: dict = {}
-                for metrics in chunks:
-                    for row in self._pages(context, decorated_request, {**token, "metrics": metrics}):
-                        key = tuple(row["dimensions"][name] for name in self.dimensions)
-                        if key in rows:
-                            rows[key]["metrics"] = {**rows[key]["metrics"], **row["metrics"]}
-                        else:
-                            rows[key] = row
-                count = len(rows)
-                yield from rows.values()
-            total += count
+            parts = [self._window_rows(context, decorated_request, window_start, window_end, list(m)) for m in chunks]
+            rows = parts[0] if len(parts) == 1 else self._merge(parts)
+            yield from rows
+            total += len(rows)
             self.logger.info(
-                "tiktok: %s advertiser %s %s..%s: %s rows", self.name, advertiser, token["start_date"], token["end_date"], count
+                "tiktok: %s advertiser %s %s..%s: %s rows", self.name, advertiser,
+                window_start.strftime(DATE_FORMAT), window_end.strftime(DATE_FORMAT), len(rows),
             )
         self.logger.info(
             "tiktok: %s advertiser %s done, %s..%s (lookback %s days): %s rows",
