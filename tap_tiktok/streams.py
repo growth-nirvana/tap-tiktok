@@ -10,7 +10,7 @@ from singer_sdk import typing as th  # JSON Schema typing helpers
 
 from tap_tiktok.client import PAGE_SIZE, TOO_LARGE_CODE, TikTokAPIError, TikTokStream
 from tap_tiktok.client import TikTokReportsStream
-from tap_tiktok.fields import AD_FIELDS, ADGROUP_FIELDS, CAMPAIGN_FIELDS, with_fields
+from tap_tiktok.fields import AD_FIELDS, ADGROUP_FIELDS, CAMPAIGN_FIELDS, metric_property, with_fields
 
 
 class AdAccountsStream(TikTokStream):
@@ -556,7 +556,7 @@ class AdsBasicDataMetricsByDayStream(AdsMetricsByDayStream):
     primary_keys = ["advertiser_id", "ad_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(AD_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in BASIC_DATA_METRICS]
+    properties += [metric_property(metric) for metric in BASIC_DATA_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -568,7 +568,7 @@ class CampaignsBasicDataMetricsByDayStream(CampaignMetricsByDayStream):
     primary_keys = ["advertiser_id", "campaign_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(CAMPAIGN_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in BASIC_DATA_METRICS]
+    properties += [metric_property(metric) for metric in BASIC_DATA_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -588,7 +588,7 @@ class AdsVideoPlayMetricsByDayStream(AdsMetricsByDayStream):
     primary_keys = ["advertiser_id", "ad_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(AD_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in VIDEO_PLAY_METRICS]
+    properties += [metric_property(metric) for metric in VIDEO_PLAY_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -600,7 +600,7 @@ class CampaignsVideoPlayMetricsByDayStream(CampaignMetricsByDayStream):
     primary_keys = ["advertiser_id", "campaign_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(CAMPAIGN_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in VIDEO_PLAY_METRICS]
+    properties += [metric_property(metric) for metric in VIDEO_PLAY_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -619,7 +619,7 @@ class AdsEngagementMetricsByDayStream(AdsMetricsByDayStream):
     primary_keys = ["advertiser_id", "ad_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(AD_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in ENGAGEMENT_METRICS]
+    properties += [metric_property(metric) for metric in ENGAGEMENT_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -631,7 +631,7 @@ class CampaignsEngagementMetricsByDayStream(CampaignMetricsByDayStream):
     primary_keys = ["advertiser_id", "campaign_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(CAMPAIGN_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in ENGAGEMENT_METRICS]
+    properties += [metric_property(metric) for metric in ENGAGEMENT_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -652,7 +652,7 @@ class AdsAttributionMetricsByDayStream(AdsMetricsByDayStream):
     primary_keys = ["advertiser_id", "ad_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(AD_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in ATTRIBUTION_METRICS]
+    properties += [metric_property(metric) for metric in ATTRIBUTION_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -664,7 +664,7 @@ class CampaignsAttributionMetricsByDayStream(CampaignMetricsByDayStream):
     primary_keys = ["advertiser_id", "campaign_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(CAMPAIGN_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in ATTRIBUTION_METRICS]
+    properties += [metric_property(metric) for metric in ATTRIBUTION_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -700,7 +700,7 @@ class AdsPageEventMetricsByDayStream(AdsMetricsByDayStream):
     primary_keys = ["advertiser_id", "ad_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(AD_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in PAGE_EVENT_METRICS]
+    properties += [metric_property(metric) for metric in PAGE_EVENT_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -712,7 +712,7 @@ class CampaignsPageEventMetricsByDayStream(CampaignMetricsByDayStream):
     primary_keys = ["advertiser_id", "campaign_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(CAMPAIGN_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in PAGE_EVENT_METRICS]
+    properties += [metric_property(metric) for metric in PAGE_EVENT_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -760,7 +760,7 @@ class AdsInAppEventMetricsByDayStream(AdsMetricsByDayStream):
     primary_keys = ["advertiser_id", "ad_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(AD_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in IN_APP_EVENT_METRICS]
+    properties += [metric_property(metric) for metric in IN_APP_EVENT_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -774,7 +774,7 @@ class CampaignsInAppEventMetricsByDayStream(CampaignMetricsByDayStream):
     primary_keys = ["advertiser_id", "campaign_id", "stat_time_day"]
     replication_key = "stat_time_day"
     properties = list(CAMPAIGN_METRICS_BASE_PROPERTIES)
-    properties += [th.Property(metric, th.StringType) for metric in IN_APP_EVENT_METRICS]
+    properties += [metric_property(metric) for metric in IN_APP_EVENT_METRICS]
     schema = th.PropertiesList(*properties).to_dict()
 
 
@@ -799,7 +799,7 @@ ADGROUP_METRICS_BASE_PROPERTIES = [
 
 
 def _metrics_schema(base: list, metrics: list) -> dict:
-    return th.PropertiesList(*base, *[th.Property(metric, th.StringType) for metric in metrics]).to_dict()
+    return th.PropertiesList(*base, *[metric_property(metric) for metric in metrics]).to_dict()
 
 
 def _halves(metrics: list) -> list:
