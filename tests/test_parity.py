@@ -87,7 +87,7 @@ def test_daily_metrics_include_the_fivetran_extras():
         rows = _records(_tap(), "ads_page_event_metrics_by_day")
         asked = json.loads(_query(m.request_history[0])["metrics"])
     assert "onsite_shopping" in asked and "total_on_web_subscribe_value" in asked
-    assert rows[0]["onsite_initiate_checkout_count"] == "0"
+    assert rows[0]["onsite_initiate_checkout_count"] == 0.0
 
 
 def test_hourly_asks_one_day_at_a_time_in_metric_chunks_joined_per_hour():
@@ -119,7 +119,7 @@ def test_lifetime_has_no_dates():
     with requests_mock.Mocker() as m:
         m.get(REPORT, json=answer)
         rows = _records(_tap(), "campaigns_lifetime_metrics")
-    assert len(rows) == 1 and rows[0]["campaign_id"] == "5" and rows[0]["spend"] == "2"
+    assert len(rows) == 1 and rows[0]["campaign_id"] == "5" and rows[0]["spend"] == 2.0
 
 
 @pytest.mark.parametrize("stream,dims", [
@@ -137,7 +137,7 @@ def test_audience_reports(stream, dims):
     with requests_mock.Mocker() as m:
         m.get(REPORT, json=answer)
         rows = _records(_tap(), stream)
-    assert rows and rows[0]["spend"] == "3" and all(d in rows[0] for d in dims)
+    assert rows and rows[0]["spend"] == 3.0 and all(d in rows[0] for d in dims)
 
 
 def test_smart_plus_ads_pages_of_100():
@@ -192,3 +192,23 @@ def test_other_refusals_still_fail_the_stream():
         m.get(REPORT, json={"code": 40002, "message": "bad param", "request_id": "x", "data": {}})
         with pytest.raises(Exception, match="40002"):
             _records(_tap(), "ads_language_metrics_by_day")
+
+
+def test_report_metrics_are_numbers_and_dash_is_null():
+    """TikTok sends every metric as text; counts load as integers, the rest as numbers, "-" as null."""
+    tap = _tap()
+    props = tap.streams["ads_basic_data_metrics_by_day"].schema["properties"]
+    assert "integer" in props["clicks"]["type"] and "integer" in props["impressions"]["type"]
+    assert "number" in props["spend"]["type"] and "number" in props["ctr"]["type"]
+    row = {"dimensions": {"ad_id": "1", "stat_time_day": "2026-12-09 00:00:00"},
+           "metrics": {"spend": "12.34", "clicks": "7", "impressions": "1000", "ctr": "0.7",
+                       "secondary_goal_result": "-", "cost_per_secondary_goal_result": "-"}}
+    with requests_mock.Mocker() as m:
+        m.get(REPORT, json=_ok([row]))
+        rows = _records(tap, "ads_basic_data_metrics_by_day")
+    r = rows[0]
+    assert r["spend"] == 12.34 and r["clicks"] == 7 and isinstance(r["clicks"], int) and r["impressions"] == 1000
+    assert r["secondary_goal_result"] is None and r["cost_per_secondary_goal_result"] is None
+    for name in ("ads_metrics_by_hour", "ads_lifetime_metrics", "ads_age_gender_metrics_by_day", "ad_groups_basic_data_metrics_by_day"):
+        p = tap.streams[name].schema["properties"]
+        assert "integer" in p["impressions"]["type"] or "number" in p["impressions"]["type"], name

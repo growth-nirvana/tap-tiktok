@@ -151,3 +151,51 @@ def with_fields(schema: Dict, fields: Iterable[str]) -> Dict:
         if name not in properties:
             properties[name] = th.Property(name, field_type(name)).to_dict()[name]
     return {**schema, "properties": properties}
+
+
+# Report metrics TikTok sends as text. Counts are integers (the metrics Fivetran's TikTok Ads tables
+# type INTEGER in every table they appear in); every other metric (spend, costs, rates, values,
+# ROAS) is a number. "-" (TikTok: no value, e.g. an onsite metric for a web campaign) is null.
+INTEGER_METRICS = frozenset({
+    "add_to_wishlist", "anchor_clicks", "app_event_add_to_cart", "checkout", "clicks",
+    "clicks_on_hashtag_challenge", "clicks_on_music_disc", "comments", "complete_payment",
+    "conversion", "cta_app_install", "cta_conversion", "cta_purchase", "cta_registration",
+    "download_start", "duet_clicks", "engaged_view_through_conversions", "engagements",
+    "evta_purchase", "evta_registration", "follows", "impressions", "initiate_checkout",
+    "ix_video_views", "ix_video_views_p100", "ix_video_views_p25", "ix_video_views_p50",
+    "ix_video_views_p75", "likes", "on_web_add_to_wishlist", "on_web_subscribe",
+    "onsite_on_web_cart", "onsite_on_web_detail", "page_event_search", "paid_engaged_view",
+    "paid_engagement_engaged_view", "product_details_page_browse", "profile_visits", "purchase",
+    "reach", "real_time_conversion", "real_time_result", "registration", "result", "sales_lead",
+    "shares", "skan_conversion", "skan_sales_lead", "skan_total_sales_lead",
+    "sound_usage_clicks", "stitch_clicks", "total_add_to_wishlist",
+    "total_app_event_add_to_cart", "total_checkout", "total_landing_page_view",
+    "total_pageview", "total_purchase", "total_registration", "total_sales_lead",
+    "total_view_content", "tt_playlist_visit", "user_registration", "video_play_actions",
+    "video_views_p100", "video_views_p25", "video_views_p50", "video_views_p75",
+    "video_watched_2s", "video_watched_6s", "view_content", "vta_app_install", "vta_conversion",
+    "vta_purchase", "vta_registration", "web_event_add_to_cart",
+})
+
+
+def metric_property(name: str):
+    """The schema property for one report metric: integer for counts, number otherwise."""
+    from singer_sdk import typing as th
+
+    return th.Property(name, th.IntegerType if name in INTEGER_METRICS else th.NumberType)
+
+
+def metric_value(value, integer: bool):
+    """A metric as TikTok sends it ("12", "3.45", "-", "") as a number, or None."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = value
+    else:
+        text = str(value).strip()
+        if text in ("", "-"):
+            return None
+        number = float(text)
+    if integer and float(number).is_integer():
+        return int(number)
+    return float(number)

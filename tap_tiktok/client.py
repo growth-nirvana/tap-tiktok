@@ -2,6 +2,8 @@
 
 import json
 import requests
+
+from tap_tiktok.fields import metric_value
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
@@ -168,6 +170,12 @@ class TikTokReportsStream(TikTokStream):
 
     def post_process(self, row: dict, context: Optional[dict] = None) -> Optional[dict]:
         record = {**row["dimensions"], **row["metrics"]}
+        properties = self.schema.get("properties", {})
+        for name, value in row["metrics"].items():
+            kind = properties.get(name, {}).get("type")
+            kinds = kind if isinstance(kind, list) else [kind]
+            if "integer" in kinds or "number" in kinds:
+                record[name] = metric_value(value, integer="integer" in kinds)
         record["advertiser_id"] = self._advertiser_id_for(context)
         return record
 
